@@ -1,0 +1,45 @@
+name: 'Keencrest Company Enrichment'
+description: 'Turn a CSV of company names or websites into official websites and public company contact details, billed on your own Apify account.'
+author: 'Keencrest'
+branding:
+  icon: 'database'
+  color: 'blue'
+inputs:
+  input-csv:
+    description: 'Path to the CSV file in your checkout.'
+    required: true
+  column:
+    description: 'Header (or 1-based number) of the column with company names (modes domains, both) or websites (mode contacts).'
+    required: false
+    default: 'company'
+  mode:
+    description: 'domains (name to official website), contacts (website to emails, phones, socials) or both.'
+    required: false
+    default: 'domains'
+  apify-token:
+    description: 'Your Apify API token. Pass secrets.APIFY_TOKEN. Runs bill your account.'
+    required: true
+  max-rows:
+    description: 'Rows to process (default 100, hard cap 1000). Rows beyond it are left out of the output.'
+    required: false
+    default: '100'
+  max-charge-usd:
+    description: 'Spending cap in USD passed to Apify for the runs (default 1.00).'
+    required: false
+    default: '1.00'
+  output-csv:
+    description: 'Path of the enriched CSV to write.'
+    required: false
+    default: 'enriched.csv'
+outputs:
+  output-csv:
+    description: 'Path of the written CSV.'
+  rows:
+    description: 'Rows processed.'
+  websites-found:
+    description: 'Rows with a website.'
+  emails-found:
+    description: 'Sites with an email (contacts and both modes).'
+runs:
+  using: 'node20'
+  main: 'dist/index.js'
