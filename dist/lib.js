@@ -6,7 +6,7 @@ const SOURCE_TAG = 'gh-action';
 const DOMAIN_ACTOR = 'datagleaner~company-domain-finder';
 const CONTACT_ACTOR = 'datagleaner~website-contact-details-scraper';
 const HARD_MAX_ROWS = 1000;
-const DOMAIN_PRICE_USD = 0.0008;
+const DOMAIN_PRICE_USD = 0.001;
 
 /** RFC 4180 style parser: quoted fields, doubled quotes, CRLF or LF. Returns an array of string arrays. */
 function parseCsv(text) {

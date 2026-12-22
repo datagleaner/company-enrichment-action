@@ -65,7 +65,7 @@ Outputs: `output-csv`, `rows`, `websites-found`, `emails-found`. A summary table
 
 The action is free and MIT licensed. Apify bills your account per result, with the run capped by `max-charge-usd`:
 
-- Company Domain Finder: about $0.0008 per company whose website is found; companies not found are free.
+- Company Domain Finder: about $0.001 per company whose website is found; companies not found are free.
 - Website Contact Details Scraper: about $0.005 per site where an email is found (Apify Free plan; less on paid plans); sites with no email are free.
 
 Check the two Store pages for current prices. Apify's free monthly credit covers small lists.
