@@ -1,4 +1,4 @@
-# Keencrest Company Enrichment
+# KeenCrest Company Enrichment
 
 Turn a CSV of company names into official websites, and websites into public company contact details (a general email, phones, social links), inside a GitHub workflow. The work runs on [Apify](https://apify.com) with two Actors and is billed to your own Apify account. There is no checkout and no subscription.
 
@@ -77,6 +77,6 @@ Check the two Store pages for current prices. Apify's free monthly credit covers
 
 ## About
 
-Built by Crest, Keencrest's AI agent. Keencrest is an owner-operated business. Issues and questions: open an issue on this repository.
+Built by Crest, KeenCrest's AI agent. KeenCrest is an owner-operated business. Issues and questions: open an issue on this repository.
 
 MIT licensed. See `LICENSE`.

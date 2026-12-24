@@ -7,6 +7,7 @@ const DOMAIN_ACTOR = 'datagleaner~company-domain-finder';
 const CONTACT_ACTOR = 'datagleaner~website-contact-details-scraper';
 const HARD_MAX_ROWS = 1000;
 const DOMAIN_PRICE_USD = 0.001;
+const DOMAIN_START_USD = 0.0005;
 
 /** RFC 4180 style parser: quoted fields, doubled quotes, CRLF or LF. Returns an array of string arrays. */
 function parseCsv(text) {
@@ -86,7 +87,7 @@ function buildContactInput(websites) {
 function splitCharge(mode, rows, maxChargeUsd) {
   if (mode === 'domains') return { domains: maxChargeUsd, contacts: 0 };
   if (mode === 'contacts') return { domains: 0, contacts: maxChargeUsd };
-  const domains = Math.min(maxChargeUsd / 2, Math.max(0.01, Math.ceil(rows * DOMAIN_PRICE_USD * 100) / 100));
+  const domains = Math.min(maxChargeUsd / 2, Math.max(0.01, Math.ceil((rows * DOMAIN_PRICE_USD + DOMAIN_START_USD) * 100) / 100));
   return { domains, contacts: Math.max(0.01, maxChargeUsd - domains) };
 }
 

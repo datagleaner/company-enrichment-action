@@ -1,6 +1,6 @@
-name: 'Keencrest Company Enrichment'
+name: 'KeenCrest Company Enrichment'
 description: 'Turn a CSV of company names or websites into official websites and public company contact details, billed on your own Apify account.'
-author: 'Keencrest'
+author: 'KeenCrest'
 branding:
   icon: 'database'
   color: 'blue'

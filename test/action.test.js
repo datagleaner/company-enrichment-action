@@ -47,6 +47,12 @@ test('both mode never splits above the total cap', () => {
   assert.ok(s.domains + s.contacts <= 1.0 + 1e-9);
 });
 
+test('the domain cap covers every row plus the start fee', () => {
+  for (const rows of [1, 9, 10, 100, 1000]) {
+    assert.ok(L.splitCharge('both', rows, 10).domains >= rows * 0.001 + 0.0005);
+  }
+});
+
 function fakeFetch(calls) {
   return async (url, init) => {
     calls.push({ url, init });
