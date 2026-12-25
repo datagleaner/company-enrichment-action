@@ -1,5 +1,5 @@
 'use strict';
-// Zero-dependency helpers for the Company Enrichment action (Node 20, stdlib only).
+// Zero-dependency helpers for the Company Enrichment action (Node 24, stdlib only).
 
 const API_BASE = 'https://api.apify.com/v2';
 const SOURCE_TAG = 'gh-action';
@@ -8,6 +8,7 @@ const CONTACT_ACTOR = 'datagleaner~website-contact-details-scraper';
 const HARD_MAX_ROWS = 1000;
 const DOMAIN_PRICE_USD = 0.001;
 const DOMAIN_START_USD = 0.0005;
+const MIN_RUN_CAP_USD = 0.01;
 
 /** RFC 4180 style parser: quoted fields, doubled quotes, CRLF or LF. Returns an array of string arrays. */
 function parseCsv(text) {
@@ -50,9 +51,10 @@ function effectiveMaxRows(value, fallback = 100) {
   return Math.min(Math.max(base, 1), HARD_MAX_ROWS);
 }
 
-function parseCharge(value, fallback = 1.0) {
-  const n = Number.parseFloat(String(value ?? ''));
-  return Number.isFinite(n) && n > 0 ? n : fallback;
+function parseCharge(value) {
+  const n = Number(String(value ?? '').trim());
+  if (!(Number.isFinite(n) && n > 0)) throw new Error(`max-charge-usd must be an amount above 0, such as 1.00 (got "${value}").`);
+  return n;
 }
 
 /** Index of the column by header name (case-insensitive) or 1-based number; -1 when absent. */
@@ -87,8 +89,11 @@ function buildContactInput(websites) {
 function splitCharge(mode, rows, maxChargeUsd) {
   if (mode === 'domains') return { domains: maxChargeUsd, contacts: 0 };
   if (mode === 'contacts') return { domains: 0, contacts: maxChargeUsd };
-  const domains = Math.min(maxChargeUsd / 2, Math.max(0.01, Math.ceil((rows * DOMAIN_PRICE_USD + DOMAIN_START_USD) * 100) / 100));
-  return { domains, contacts: Math.max(0.01, maxChargeUsd - domains) };
+  if (maxChargeUsd < 2 * MIN_RUN_CAP_USD) {
+    throw new Error(`mode both makes two Apify runs and needs max-charge-usd of at least ${(2 * MIN_RUN_CAP_USD).toFixed(2)} (got ${maxChargeUsd}). Nothing was run. Raise it, or use mode domains or contacts.`);
+  }
+  const domains = Math.min(maxChargeUsd / 2, Math.max(MIN_RUN_CAP_USD, Math.ceil((rows * DOMAIN_PRICE_USD + DOMAIN_START_USD) * 100) / 100));
+  return { domains, contacts: maxChargeUsd - domains };
 }
 
 function runRequest(actor, input, maxChargeUsd, token) {
@@ -137,11 +142,24 @@ function domainCells(row) {
   return [row.website, row.confidence != null ? String(row.confidence) : ''];
 }
 
-function contactCells(row) {
-  if (!row) return ['', '', '', '', 'not_run'];
+function domainStatus(name, row) {
+  if (!name) return 'no_name';
+  if (!row) return 'not_processed';
+  if (row.error) return 'error';
+  return row.found !== false && row.website ? 'found' : 'not_found';
+}
+
+function contactCells(website, row) {
+  if (!website) return ['', '', '', '', 'not_run'];
+  if (!row || row.failureReason === 'run_timeout') return ['', '', '', '', 'not_processed'];
   const emails = (Array.isArray(row.emails) ? row.emails : []).map(listText).filter(Boolean);
   const phones = (Array.isArray(row.phones) ? row.phones : []).map(listText).filter(Boolean);
   return [row.bestEmail || '', emails.join('; '), phones.join('; '), row.contactPageUrl || '', row.status || row.failureReason || ''];
+}
+
+function socialsCell(row) {
+  const lists = Object.values((row && row.socials) || {});
+  return lists.flat().map((s) => (s && typeof s === 'object' ? s.url : s)).filter(Boolean).join('; ');
 }
 
 /** Index dataset rows by the host they describe, so a reordered or partial dataset still lines up. */
@@ -161,5 +179,5 @@ module.exports = {
   DOMAIN_COLUMNS, CONTACT_COLUMNS,
   parseCsv, writeCsv, csvCell, effectiveMaxRows, parseCharge, findColumn, readTable,
   buildDomainInput, buildContactInput, splitCharge, runRequest, redact, hostOf, normalizeWebsite,
-  domainCells, contactCells, indexByHost,
+  domainCells, domainStatus, contactCells, socialsCell, indexByHost,
 };

@@ -3,34 +3,57 @@ const fs = require('node:fs');
 const L = require('./lib.js');
 
 const POLL_MS = 5000;
-const MAX_WAIT_MS = 25 * 60 * 1000;
+const MAX_WAIT_MS = 5 * 60 * 60 * 1000;
+const RETRY_DELAYS_MS = [2000, 4000, 8000, 16000, 30000];
+const RUNS_PAGE = 'https://console.apify.com/actors/runs';
+const ACTIVE = ['READY', 'RUNNING', 'TIMING-OUT', 'ABORTING'];
 
 function input(env, name, fallback = '') {
   const v = env[`INPUT_${name.toUpperCase()}`];
   return v === undefined || String(v).trim() === '' ? fallback : String(v).trim();
 }
 
-async function apify(fetchImpl, url, init, token) {
-  const res = await fetchImpl(url, init);
-  const text = await res.text();
-  if (!res.ok) throw new Error(L.redact(`Apify API ${res.status}: ${text.slice(0, 300)}`, token));
-  return text ? JSON.parse(text) : {};
+async function apifyOnce(fetchImpl, url, init, token) {
+  try {
+    const res = await fetchImpl(url, init);
+    const text = await res.text();
+    if (res.ok) return { body: text ? JSON.parse(text) : {} };
+    return { status: res.status, message: L.redact(`Apify API ${res.status}: ${text.slice(0, 300)}`, token) };
+  } catch (e) {
+    return { status: 0, message: L.redact(`Apify could not be reached (${(e && e.message) || e})`, token) };
+  }
 }
 
-/** Starts one Actor run with a charge cap, waits for it, and returns its dataset items. */
+const gaveNoAnswer = (status) => status === 0 || status >= 500;
+
+async function apify(fetchImpl, url, init, token, sleep, mayRetry, advice) {
+  for (let i = 0; ; i++) {
+    const got = await apifyOnce(fetchImpl, url, init, token);
+    if (got.body !== undefined) return got.body;
+    if (i >= RETRY_DELAYS_MS.length || !mayRetry(got.status)) throw new Error([got.message, advice(got.status)].filter(Boolean).join('. '));
+    await sleep(RETRY_DELAYS_MS[i]);
+  }
+}
+
 async function runActor(fetchImpl, actor, actorInput, maxChargeUsd, token, sleep) {
   const req = L.runRequest(actor, actorInput, maxChargeUsd, token);
-  let run = (await apify(fetchImpl, req.url, req.init, token)).data;
+  const started = await apify(fetchImpl, req.url, req.init, token, sleep, (s) => s === 429, (s) => (gaveNoAnswer(s)
+    ? `The run may have started all the same: look at ${RUNS_PAGE} before you run this workflow again, so you do not pay twice` : ''));
+  let run = started.data;
+  const runUrl = `https://console.apify.com/view/runs/${run.id}`;
   const auth = { headers: { Authorization: `Bearer ${token}` } };
+  const read = (path) => apify(fetchImpl, `${L.API_BASE}${path}`, auth, token, sleep, (s) => gaveNoAnswer(s) || s === 408 || s === 429,
+    () => `The run was started and may still be working and billing; its results are at ${runUrl}`);
   const deadline = Date.now() + MAX_WAIT_MS;
-  while (['READY', 'RUNNING', 'TIMING-OUT', 'ABORTING'].includes(run.status)) {
-    if (Date.now() > deadline) throw new Error(`Run ${run.id} did not finish in time; check it in your Apify Console.`);
+  while (ACTIVE.includes(run.status)) {
+    if (Date.now() > deadline) throw new Error(`The run did not finish in time; its results are at ${runUrl}`);
     await sleep(POLL_MS);
-    run = (await apify(fetchImpl, `${L.API_BASE}/actor-runs/${run.id}`, auth, token)).data;
+    run = (await read(`/actor-runs/${run.id}`)).data;
   }
-  if (run.status !== 'SUCCEEDED') throw new Error(`Run ${run.id} ended with status ${run.status}.`);
-  const items = await apify(fetchImpl, `${L.API_BASE}/datasets/${run.defaultDatasetId}/items?clean=true&format=json`, auth, token);
-  return { items: Array.isArray(items) ? items : [], run };
+  const items = await read(`/datasets/${run.defaultDatasetId}/items?clean=true&format=json`);
+  const rows = Array.isArray(items) ? items : [];
+  if (run.status !== 'SUCCEEDED' && !rows.length) throw new Error(`The run ended as ${run.status} without results: ${runUrl}`);
+  return { items: rows, run, runUrl };
 }
 
 function summaryTable(stats) {
@@ -44,6 +67,7 @@ function summaryTable(stats) {
     `| Rows dropped by max-rows | ${stats.dropped} |`,
     `| Websites found | ${stats.websites} |`,
     `| Sites with an email | ${stats.emails} |`,
+    `| Rows not processed | ${stats.unprocessed} |`,
     `| Charge cap (USD) | ${stats.cap.toFixed(2)} |`,
     `| Output | ${stats.output} |`,
     '',
@@ -72,10 +96,12 @@ async function run(env = process.env, fetchImpl = globalThis.fetch, sleep = (ms)
 
   let websites = values.map(() => '');
   let domainRows = values.map(() => null);
+  const runUrls = [];
   if (mode === 'domains' || mode === 'both') {
     const names = values.filter(Boolean);
     if (names.length) {
-      const { items } = await runActor(fetchImpl, L.DOMAIN_ACTOR, L.buildDomainInput(names), split.domains, token, sleep);
+      const { items, runUrl } = await runActor(fetchImpl, L.DOMAIN_ACTOR, L.buildDomainInput(names), split.domains, token, sleep);
+      runUrls.push(runUrl);
       const byInput = new Map();
       items.forEach((it) => { if (it && it.input != null && !byInput.has(String(it.input).trim().toLowerCase())) byInput.set(String(it.input).trim().toLowerCase(), it); });
       domainRows = values.map((v) => byInput.get(v.toLowerCase()) || null);
@@ -89,15 +115,18 @@ async function run(env = process.env, fetchImpl = globalThis.fetch, sleep = (ms)
   if (mode === 'contacts' || mode === 'both') {
     const sites = [...new Set(websites.filter(Boolean))];
     if (sites.length) {
-      const { items } = await runActor(fetchImpl, L.CONTACT_ACTOR, L.buildContactInput(sites), split.contacts, token, sleep);
+      const { items, runUrl } = await runActor(fetchImpl, L.CONTACT_ACTOR, L.buildContactInput(sites), split.contacts, token, sleep);
+      runUrls.push(runUrl);
       contactIndex = L.indexByHost(items, ['website', 'url', 'domain', 'originalStartUrl']);
     }
   }
 
   const header = [...table.header];
   if (mode !== 'contacts') header.push(...L.DOMAIN_COLUMNS);
-  if (mode !== 'domains') header.push(...L.CONTACT_COLUMNS);
+  if (mode !== 'domains') header.push(...L.CONTACT_COLUMNS, 'dg_socials');
+  if (mode !== 'contacts') header.push('dg_domain_status');
   let emails = 0;
+  let unprocessed = 0;
   const out = [header];
   table.rows.forEach((r, i) => {
     const row = [...r];
@@ -106,16 +135,21 @@ async function run(env = process.env, fetchImpl = globalThis.fetch, sleep = (ms)
     if (mode !== 'domains') {
       const c = contactIndex.get(L.hostOf(websites[i]));
       if (c && c.bestEmail) emails++;
-      row.push(...L.contactCells(websites[i] ? c : null));
+      row.push(...L.contactCells(websites[i], c), L.socialsCell(c));
     }
+    if (mode !== 'contacts') row.push(L.domainStatus(values[i], domainRows[i]));
+    if (row.includes('not_processed')) unprocessed++;
     out.push(row);
   });
   fs.writeFileSync(outputPath, L.writeCsv(out));
 
-  const stats = { mode, rows: table.rows.length, dropped: table.dropped, websites: websites.filter(Boolean).length, emails, cap, output: outputPath };
+  const stats = { mode, rows: table.rows.length, dropped: table.dropped, websites: websites.filter(Boolean).length, emails, unprocessed, cap, output: outputPath };
   if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, summaryTable(stats));
   if (env.GITHUB_OUTPUT) {
-    fs.appendFileSync(env.GITHUB_OUTPUT, `output-csv=${outputPath}\nrows=${stats.rows}\nwebsites-found=${stats.websites}\nemails-found=${stats.emails}\n`);
+    fs.appendFileSync(env.GITHUB_OUTPUT, `output-csv=${outputPath}\nrows=${stats.rows}\nwebsites-found=${stats.websites}\nemails-found=${stats.emails}\nrows-not-processed=${stats.unprocessed}\n`);
+  }
+  if (unprocessed > 0) {
+    log(`::warning::${unprocessed} of ${stats.rows} row(s) have no result and say not_processed, usually because the run reached max-charge-usd (${cap}). Raise it and run those rows again. Runs: ${runUrls.join(' ')}`);
   }
   if (table.dropped > 0) log(`::warning::${table.dropped} row(s) beyond max-rows (${maxRows}) were not processed.`);
   log(`Wrote ${outputPath}: ${stats.rows} rows, ${stats.websites} websites, ${stats.emails} sites with an email.`);

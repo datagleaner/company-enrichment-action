@@ -40,6 +40,8 @@ outputs:
     description: 'Rows with a website.'
   emails-found:
     description: 'Sites with an email (contacts and both modes).'
+  rows-not-processed:
+    description: 'Rows without a result because a run stopped first; they say not_processed.'
 runs:
-  using: 'node20'
+  using: 'node24'
   main: 'dist/index.js'

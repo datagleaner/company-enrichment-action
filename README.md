@@ -5,15 +5,17 @@ Turn a CSV of company names into official websites, and websites into public com
 - [Company Domain Finder](https://apify.com/datagleaner/company-domain-finder): company name to official website.
 - [Website Contact Details Scraper](https://apify.com/datagleaner/website-contact-details-scraper): website to emails, phones and social links.
 
-**Company-level fields only.** The action reads what a company publishes on its own site. It does not find personal emails of named people, and it does not look people up.
+**Company-level fields only.** The action reads what a company publishes on its own site. It does not look people up or guess their addresses, and free webmail and first.last@ addresses are left out. An address with only a first name (jason@) can still appear when the company publishes it as its contact.
 
 ## Modes
 
 | mode | column holds | adds columns |
 | --- | --- | --- |
-| `domains` (default) | company names | `dg_website`, `dg_domain_confidence` |
-| `contacts` | websites | `dg_best_email`, `dg_emails`, `dg_phones`, `dg_contact_page`, `dg_status` |
+| `domains` (default) | company names | `dg_website`, `dg_domain_confidence`, `dg_domain_status` |
+| `contacts` | websites | `dg_best_email`, `dg_emails`, `dg_phones`, `dg_contact_page`, `dg_status`, `dg_socials` |
 | `both` | company names | all of the above |
+
+`dg_domain_status` is `found`, `not_found`, `error` (the lookup got no answer; try that name again), `no_name` or `not_processed`. `dg_status` is the contact result, for example `ok`, `noContacts` or `unreachable`; `not_run` means there was no website to read. **`not_processed` means the run stopped first, usually at `max-charge-usd`.** Those rows are not "no email": raise the cap and run them again. The workflow log shows a warning when there are any.
 
 ## Example workflow
 
@@ -26,7 +28,7 @@ jobs:
   enrich:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: datagleaner/company-enrichment-action@v1
         with:
           input-csv: data/companies.csv
@@ -45,35 +47,36 @@ jobs:
           git push
 ```
 
-Add your Apify API token as the repository secret `APIFY_TOKEN`. The token is masked in logs and sent only in an `Authorization` header to `api.apify.com`.
+Save this as `.github/workflows/enrich.yml` and put a CSV with a `company` column at `data/companies.csv`. Create a free account at [apify.com](https://apify.com), copy your API token (Settings > API & Integrations) and add it as the repository secret `APIFY_TOKEN` (Settings > Secrets and variables > Actions). Then open the Actions tab, pick "Enrich companies" and press Run workflow. The token is masked in logs and sent only in an `Authorization` header to `api.apify.com`.
 
 ## Inputs
 
 | input | default | meaning |
 | --- | --- | --- |
 | `input-csv` | required | CSV path in your checkout |
-| `column` | `company` | header (or 1-based number) of the names or websites |
+| `column` | `company` | header (or 1-based number) of the names or websites; in mode `contacts` set it to your website column |
 | `mode` | `domains` | `domains`, `contacts` or `both` |
 | `apify-token` | required | your Apify token (`secrets.APIFY_TOKEN`) |
 | `max-rows` | `100` | rows to process, hard cap 1000; rows beyond it are left out |
-| `max-charge-usd` | `1.00` | spending cap passed to Apify (`maxTotalChargeUsd`) |
+| `max-charge-usd` | `1.00` | spending cap passed to Apify (`maxTotalChargeUsd`); in mode `both` it is split between the two runs and must be at least 0.02 |
 | `output-csv` | `enriched.csv` | where the enriched CSV is written |
 
-Outputs: `output-csv`, `rows`, `websites-found`, `emails-found`. A summary table is added to the job summary.
+Outputs: `output-csv`, `rows`, `websites-found`, `emails-found`, `rows-not-processed`. A summary table is added to the job summary.
 
 ## Pricing
 
 The action is free and MIT licensed. Apify bills your account per result, with the run capped by `max-charge-usd`:
 
-- Company Domain Finder: about $0.001 per company whose website is found; companies not found are free.
-- Website Contact Details Scraper: about $0.005 per site where an email is found (Apify Free plan; less on paid plans); sites with no email are free.
+- Company Domain Finder: $0.001 per company whose website is found; companies not found are free.
+- Website Contact Details Scraper: $0.005 per site where an email is found on Apify's Free and Starter plans, $0.0045 on Scale and $0.0035 on Business; sites with no email are free.
 
-Check the two Store pages for current prices. Apify's free monthly credit covers small lists.
+Prices read on 2026-12-25. The two Store pages have the current prices and any start fee per run. Apify's free monthly credit covers small lists.
 
 ## Notes
 
 - Websites are read with respect for robots.txt and each site's checks, as described on the Actor pages. EU and UK role mailboxes (info@) are preferred over personal-looking addresses. You are responsible for lawful use of the results, including your own outreach rules.
-- Hard limits: 1000 rows per run.
+- Hard limits: 1000 rows per run. A list of 1000 websites takes about 25 minutes.
+- The action runs on Node 24, which GitHub-hosted runners have. A self-hosted runner must be version 2.327.1 or newer.
 
 ## About
 

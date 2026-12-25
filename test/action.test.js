@@ -47,6 +47,32 @@ test('both mode never splits above the total cap', () => {
   assert.ok(s.domains + s.contacts <= 1.0 + 1e-9);
 });
 
+test('both mode refuses a cap too small for two runs and never exceeds the others', () => {
+  for (const cap of [0.001, 0.01, 0.015, 0.0199]) assert.throws(() => L.splitCharge('both', 5, cap), /at least 0\.02.*Nothing was run/);
+  for (const cap of [0.02, 0.021, 0.03, 0.3, 1]) {
+    for (const rows of [1, 9, 25, 1000]) {
+      const s = L.splitCharge('both', rows, cap);
+      assert.ok(s.domains + s.contacts <= cap + 1e-12 && s.domains >= 0.01 && s.contacts >= 0.01);
+    }
+  }
+  assert.strictEqual(L.splitCharge('contacts', 5, 0.01).contacts, 0.01);
+});
+
+test('a charge cap that is not an amount above 0 is refused, not replaced by the default', () => {
+  for (const bad of ['0', '-1', '$0.01', '0,50', 'abc']) assert.throws(() => L.parseCharge(bad), /max-charge-usd/);
+  assert.strictEqual(L.parseCharge('0.015'), 0.015);
+});
+
+test('a refused cap starts no run', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ce-'));
+  const inp = path.join(dir, 'in.csv');
+  fs.writeFileSync(inp, 'company\nStripe\n');
+  const calls = [];
+  const env = { 'INPUT_APIFY-TOKEN': TOKEN, 'INPUT_INPUT-CSV': inp, 'INPUT_OUTPUT-CSV': path.join(dir, 'o.csv'), INPUT_MODE: 'both', 'INPUT_MAX-CHARGE-USD': '0.01' };
+  await assert.rejects(run(env, fakeFetch(calls), async () => {}, () => {}), /at least 0\.02/);
+  assert.strictEqual(calls.length, 0);
+});
+
 test('the domain cap covers every row plus the start fee', () => {
   for (const rows of [1, 9, 10, 100, 1000]) {
     assert.ok(L.splitCharge('both', rows, 10).domains >= rows * 0.001 + 0.0005);
@@ -97,4 +123,65 @@ test('API errors are redacted before they reach the caller', async () => {
   const env = { 'INPUT_APIFY-TOKEN': TOKEN, 'INPUT_INPUT-CSV': inp, 'INPUT_OUTPUT-CSV': path.join(dir, 'o.csv') };
   const bad = async () => ({ ok: false, status: 401, text: async () => `bad ${TOKEN}` });
   await assert.rejects(run(env, bad, async () => {}, () => {}), (e) => !e.message.includes(TOKEN) && /401/.test(e.message));
+});
+
+function runWith({ contactRows = [], domainRows = [], status = 'SUCCEEDED', pollFailures = 0, startThrows = false }, env) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ce-'));
+  const inp = path.join(dir, 'in.csv');
+  const outp = path.join(dir, 'out.csv');
+  fs.writeFileSync(inp, env.csv);
+  const logs = [];
+  const calls = [];
+  const json = (b) => ({ ok: true, status: 200, text: async () => JSON.stringify(b) });
+  const fetchImpl = async (url, init) => {
+    calls.push(init.method || 'GET');
+    if (init.method === 'POST') {
+      if (startThrows) throw new TypeError('fetch failed');
+      const id = url.includes('company-domain-finder') ? 'd' : 'c';
+      return json({ data: { id, status: 'RUNNING', defaultDatasetId: id } });
+    }
+    if (pollFailures-- > 0) return { ok: false, status: 502, text: async () => 'Bad gateway' };
+    if (url.includes('/actor-runs/')) return json({ data: { id: url.slice(-1), status, defaultDatasetId: url.slice(-1) } });
+    return json(url.includes('/datasets/d/') ? domainRows : contactRows);
+  };
+  const input = { 'INPUT_APIFY-TOKEN': TOKEN, 'INPUT_INPUT-CSV': inp, 'INPUT_OUTPUT-CSV': outp, INPUT_MODE: env.mode, INPUT_COLUMN: env.column };
+  return run(input, fetchImpl, async () => {}, (m) => logs.push(m)).then((stats) => ({ stats, logs, calls, csv: L.parseCsv(fs.readFileSync(outp, 'utf8')) }));
+}
+
+const SITE = { website: 'https://a.com', status: 'ok', bestEmail: 'hi@a.com', emails: [{ value: 'hi@a.com' }], phones: [{ value: '+4930' }], socials: { linkedin: [{ url: 'https://www.linkedin.com/company/a' }], twitter: [] } };
+const SITES = { csv: 'website\na.com\nb.com\n', mode: 'contacts', column: 'website' };
+
+test('social links reach the CSV', async () => {
+  const { csv } = await runWith({ contactRows: [SITE] }, SITES);
+  assert.strictEqual(csv[1][csv[0].indexOf('dg_socials')], 'https://www.linkedin.com/company/a');
+});
+
+test('a list cut by the charge cap marks its rows and warns', async () => {
+  const { csv, logs, stats } = await runWith({ contactRows: [SITE] }, SITES);
+  assert.strictEqual(csv[2][csv[0].indexOf('dg_status')], 'not_processed');
+  assert.strictEqual(stats.unprocessed, 1);
+  assert.ok(logs.some((m) => /^::warning::1 of 2.*max-charge-usd.*view\/runs\/c/.test(m)));
+});
+
+test('a name that was not looked up differs from a name without a website', async () => {
+  const domainRows = [{ input: 'Nope', found: false }, { input: 'Down', found: false, error: 'PagesUnreachable' }];
+  const { csv } = await runWith({ domainRows }, { csv: 'company\nNope\nDown\nLate\n', mode: 'domains', column: 'company' });
+  assert.deepStrictEqual(csv.slice(1).map((r) => r[csv[0].indexOf('dg_domain_status')]), ['not_found', 'error', 'not_processed']);
+});
+
+test('results that were paid for are kept when the run times out', async () => {
+  const { csv } = await runWith({ contactRows: [SITE], status: 'TIMED-OUT' }, SITES);
+  assert.strictEqual(csv[1][csv[0].indexOf('dg_best_email')], 'hi@a.com');
+  await assert.rejects(runWith({ status: 'FAILED' }, SITES), /FAILED.*view\/runs\/c/);
+});
+
+test('a failed status check is retried without a second run', async () => {
+  const { calls } = await runWith({ contactRows: [SITE], pollFailures: 3 }, SITES);
+  assert.strictEqual(calls.filter((m) => m === 'POST').length, 1);
+  await assert.rejects(runWith({ pollFailures: 99 }, SITES), /502.*view\/runs\/c/);
+  await assert.rejects(runWith({ startThrows: true }, SITES), /may have started/);
+});
+
+test('the action runs on a Node version GitHub still offers', () => {
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'action.yml'), 'utf8'), /using: 'node24'/);
 });
