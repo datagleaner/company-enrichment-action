@@ -124,8 +124,37 @@ function hostOf(value) {
 
 function normalizeWebsite(value) {
   const t = String(value ?? '').trim();
-  if (!t) return '';
+  if (!t || /^[^/]*@/.test(t)) return '';
   return /^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? t : `https://${t}`;
+}
+
+const SHARED_HOSTS = /^(sites\.google\.com|yell\.com|yellowpages\.com|yelp\.[a-z.]+|tripadvisor\.[a-z.]+)$/;
+const NOT_OWN_HOSTS = /(^|\.)(facebook\.com|fb\.com|fb\.me|instagram\.com|linkedin\.com|x\.com|twitter\.com|tiktok\.com|youtube\.com|youtu\.be|linktr\.ee|goo\.gl|g\.page)$|^(maps\.)?google\.[a-z.]{2,6}$/;
+
+function siteKey(value) {
+  const site = normalizeWebsite(value);
+  const host = hostOf(site);
+  if (!host || NOT_OWN_HOSTS.test(host)) return site;
+  return SHARED_HOSTS.test(host) ? site.replace(/^[a-z]+:\/\/(www\.)?/i, '').replace(/\/+$/, '') : host;
+}
+
+function sitesToSend(websites) {
+  const depth = (s) => s.replace(/^[a-z]+:\/\//i, '').split(/[?#]/)[0].replace(/\/+$/, '').split('/').length;
+  const best = new Map();
+  for (const site of websites.filter(Boolean)) {
+    const key = siteKey(site);
+    if (!best.has(key) || depth(site) < depth(best.get(key))) best.set(key, site);
+  }
+  return [...best.values()];
+}
+
+function indexBySite(items) {
+  const map = new Map();
+  for (const item of items) {
+    const key = siteKey(item && item.website);
+    if (key && !map.has(key)) map.set(key, item);
+  }
+  return map;
 }
 
 function listText(entry) {
@@ -162,22 +191,10 @@ function socialsCell(row) {
   return lists.flat().map((s) => (s && typeof s === 'object' ? s.url : s)).filter(Boolean).join('; ');
 }
 
-/** Index dataset rows by the host they describe, so a reordered or partial dataset still lines up. */
-function indexByHost(items, fields) {
-  const map = new Map();
-  for (const item of items) {
-    for (const f of fields) {
-      const h = hostOf(item && item[f]);
-      if (h && !map.has(h)) { map.set(h, item); break; }
-    }
-  }
-  return map;
-}
-
 module.exports = {
   API_BASE, SOURCE_TAG, DOMAIN_ACTOR, CONTACT_ACTOR, HARD_MAX_ROWS,
   DOMAIN_COLUMNS, CONTACT_COLUMNS,
   parseCsv, writeCsv, csvCell, effectiveMaxRows, parseCharge, findColumn, readTable,
-  buildDomainInput, buildContactInput, splitCharge, runRequest, redact, hostOf, normalizeWebsite,
-  domainCells, domainStatus, contactCells, socialsCell, indexByHost,
+  buildDomainInput, buildContactInput, splitCharge, runRequest, redact, hostOf, normalizeWebsite, siteKey, sitesToSend,
+  domainCells, domainStatus, contactCells, socialsCell, indexBySite,
 };

@@ -113,11 +113,11 @@ async function run(env = process.env, fetchImpl = globalThis.fetch, sleep = (ms)
 
   let contactIndex = new Map();
   if (mode === 'contacts' || mode === 'both') {
-    const sites = [...new Set(websites.filter(Boolean))];
+    const sites = L.sitesToSend(websites);
     if (sites.length) {
       const { items, runUrl } = await runActor(fetchImpl, L.CONTACT_ACTOR, L.buildContactInput(sites), split.contacts, token, sleep);
       runUrls.push(runUrl);
-      contactIndex = L.indexByHost(items, ['website', 'url', 'domain', 'originalStartUrl']);
+      contactIndex = L.indexBySite(items);
     }
   }
 
@@ -133,7 +133,7 @@ async function run(env = process.env, fetchImpl = globalThis.fetch, sleep = (ms)
     while (row.length < table.header.length) row.push('');
     if (mode !== 'contacts') row.push(...L.domainCells(domainRows[i]));
     if (mode !== 'domains') {
-      const c = contactIndex.get(L.hostOf(websites[i]));
+      const c = contactIndex.get(L.siteKey(websites[i]));
       if (c && c.bestEmail) emails++;
       row.push(...L.contactCells(websites[i], c), L.socialsCell(c));
     }

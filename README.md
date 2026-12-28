@@ -75,7 +75,8 @@ Prices read on 2026-12-25. The two Store pages have the current prices and any s
 ## Notes
 
 - Websites are read with respect for robots.txt and each site's checks, as described on the Actor pages. You are responsible for lawful use of the results, including your own outreach rules.
-- Hard limits: 1000 rows per run. A list of 1000 websites takes about 25 minutes.
+- Each website is sent once: repeated rows and branch pages on one host are looked up once, and every one of those rows gets the result, joined on the `website` field. Email addresses in the website column are not sent.
+- Hard limits: 1000 rows per run. A list of 1000 websites takes about 25 minutes. Rows beyond 1000 are left out, with a warning.
 - The action runs on Node 24, which GitHub-hosted runners have. A self-hosted runner must be version 2.327.1 or newer.
 
 ## About

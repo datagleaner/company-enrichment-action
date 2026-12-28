@@ -185,3 +185,17 @@ test('a failed status check is retried without a second run', async () => {
 test('the action runs on a Node version GitHub still offers', () => {
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'action.yml'), 'utf8'), /using: 'node24'/);
 });
+
+test('repeated rows and branch pages are sent once and every row gets the result; emails are never sent', async () => {
+  assert.deepStrictEqual(
+    L.sitesToSend(['chain.com/locations/a', 'http://www.chain.com', 'https://chain.com/b', 'redirect.com', 'info@mail.com', 'sites.google.com/view/x', 'sites.google.com/view/y'].map(L.normalizeWebsite)),
+    ['http://www.chain.com', 'https://redirect.com', 'https://sites.google.com/view/x', 'https://sites.google.com/view/y'],
+  );
+  const rows = [
+    { website: 'https://chain.com', domain: 'chain.com', status: 'ok', bestEmail: 'hi@chain.com' },
+    { website: 'https://redirect.com', domain: 'moved.com', status: 'ok', bestEmail: 'hi@moved.com' },
+  ];
+  const { csv } = await runWith({ contactRows: rows }, { csv: 'website\nchain.com\nhttps://www.chain.com/\nchain.com/locations/a\nredirect.com\n', mode: 'contacts', column: 'website' });
+  const best = csv[0].indexOf('dg_best_email');
+  assert.deepStrictEqual(csv.slice(1).map((r) => r[best]), ['hi@chain.com', 'hi@chain.com', 'hi@chain.com', 'hi@moved.com']);
+});
