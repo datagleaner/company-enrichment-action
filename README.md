@@ -5,7 +5,7 @@ Turn a CSV of company names into official websites, and websites into public com
 - [Company Domain Finder](https://apify.com/datagleaner/company-domain-finder): company name to official website.
 - [Website Contact Details Scraper](https://apify.com/datagleaner/website-contact-details-scraper): website to emails, phones and social links.
 
-**Company-level fields only.** The action reads what a company publishes on its own site. It does not look people up or guess their addresses, and free webmail and first.last@ addresses are left out. An address with only a first name (jason@) can still appear when the company publishes it as its contact.
+**Company-level fields only.** The action reads what a company publishes on its own site. It does not look people up or guess their addresses. Free webmail and addresses that look like a person's name (sarah@, jsmith@, first.last@) are left out and not billed; the name check does not know every name, so a rare one can still slip through.
 
 ## Modes
 
@@ -74,7 +74,7 @@ Prices read on 2026-12-25. The two Store pages have the current prices and any s
 
 ## Notes
 
-- Websites are read with respect for robots.txt and each site's checks, as described on the Actor pages. EU and UK role mailboxes (info@) are preferred over personal-looking addresses. You are responsible for lawful use of the results, including your own outreach rules.
+- Websites are read with respect for robots.txt and each site's checks, as described on the Actor pages. You are responsible for lawful use of the results, including your own outreach rules.
 - Hard limits: 1000 rows per run. A list of 1000 websites takes about 25 minutes.
 - The action runs on Node 24, which GitHub-hosted runners have. A self-hosted runner must be version 2.327.1 or newer.
 
