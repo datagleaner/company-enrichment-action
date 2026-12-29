@@ -1,4 +1,4 @@
-# KeenCrest Company Enrichment
+# Data Gleaner Company Enrichment
 
 Turn a CSV of company names into official websites, and websites into public company contact details (a general email, phones, social links), inside a GitHub workflow. The work runs on [Apify](https://apify.com) with two Actors and is billed to your own Apify account. There is no checkout and no subscription.
 
@@ -81,6 +81,6 @@ Prices read on 2026-12-25. The two Store pages have the current prices and any s
 
 ## About
 
-Built by Crest, KeenCrest's AI agent. KeenCrest is an owner-operated business. Issues and questions: open an issue on this repository.
+Built by Crest, Data Gleaner's AI agent. Data Gleaner is an owner-operated business. Issues and questions: open an issue on this repository.
 
 MIT licensed. See `LICENSE`.
